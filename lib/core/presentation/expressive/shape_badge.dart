@@ -4,6 +4,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:mygalia/core/presentation/expressive/expressive_motion.dart';
 import 'package:mygalia/core/presentation/expressive/material_shapes.dart';
 
 /// Forme Material 3 Expressive remplie, contenu centré (icône, chiffre…).
@@ -40,10 +41,6 @@ class ShapeBadge extends StatefulWidget {
 }
 
 class _ShapeBadgeState extends State<ShapeBadge> with SingleTickerProviderStateMixin {
-  /// Ressort « spatial » expressif : rapide, avec un petit dépassement.
-  static final SpringDescription _spring =
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 380, ratio: 0.62);
-
   late final AnimationController _morph;
 
   // État de départ de la transformation en cours.
@@ -86,13 +83,14 @@ class _ShapeBadgeState extends State<ShapeBadge> with SingleTickerProviderStateM
   }
 
   void _animate() {
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+    final ExpressiveMotionConfig motion = ExpressiveMotionConfig.of(context);
+    if (motion.isInstant) {
       _morph.value = 1;
       return;
     }
     _morph
       ..value = 0
-      ..animateWith(SpringSimulation(_spring, 0, 1, 0));
+      ..animateWith(SpringSimulation(motion.defaultSpatial, 0, 1, 0));
   }
 
   @override
@@ -103,19 +101,21 @@ class _ShapeBadgeState extends State<ShapeBadge> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox.square(
-      dimension: widget.size,
-      child: CustomPaint(
-        painter: _ShapePainter(
-          morph: _morph,
-          fromRadii: _fromRadii,
-          toRadii: widget.shape.radii,
-          fromColor: _fromColor,
-          toColor: widget.color,
-          fromRotation: _fromRotation,
-          toRotation: widget.rotation,
+    return RepaintBoundary(
+      child: SizedBox.square(
+        dimension: widget.size,
+        child: CustomPaint(
+          painter: _ShapePainter(
+            morph: _morph,
+            fromRadii: _fromRadii,
+            toRadii: widget.shape.radii,
+            fromColor: _fromColor,
+            toColor: widget.color,
+            fromRotation: _fromRotation,
+            toRotation: widget.rotation,
+          ),
+          child: Center(child: widget.child),
         ),
-        child: Center(child: widget.child),
       ),
     );
   }

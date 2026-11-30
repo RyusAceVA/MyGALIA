@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mygalia/core/clock.dart';
 import 'package:mygalia/core/network/failure.dart';
 import 'package:mygalia/core/presentation/data_state.dart';
+import 'package:mygalia/core/presentation/expressive/expressive_haptics.dart';
+import 'package:mygalia/core/presentation/expressive/expressive_motion.dart';
 import 'package:mygalia/core/presentation/expressive/expressive_refresh_indicator.dart';
 import 'package:mygalia/core/presentation/expressive/loading_indicator.dart';
 import 'package:mygalia/core/presentation/expressive/material_shapes.dart';
@@ -13,6 +15,8 @@ import 'package:mygalia/core/presentation/home_tabs.dart';
 import 'package:mygalia/core/presentation/widgets/data_state_view.dart';
 import 'package:mygalia/core/presentation/widgets/profile_shape.dart';
 import 'package:mygalia/core/presentation/widgets/section_title.dart';
+import 'package:mygalia/core/theme/expressive_color_mode.dart';
+import 'package:mygalia/core/theme/expressive_tokens.dart';
 import 'package:mygalia/core/utils/date_format_fr.dart';
 import 'package:mygalia/features/auth/presentation/auth_controller.dart';
 import 'package:mygalia/features/auth/presentation/sign_out_dialog.dart';
@@ -25,6 +29,9 @@ import 'package:mygalia/features/schedule/presentation/period_jump_controller.da
 import 'package:mygalia/features/schedule/presentation/schedule_controller.dart';
 import 'package:mygalia/features/schedule/presentation/schedule_screen.dart';
 import 'package:mygalia/features/schedule/presentation/widgets/course_tile.dart';
+import 'package:mygalia/features/updates/domain/app_update.dart';
+import 'package:mygalia/features/updates/presentation/update_controller.dart';
+import 'package:mygalia/features/updates/presentation/update_sheet.dart';
 
 /// Accueil : la journée en un coup d'œil (prochain cours, planning du jour,
 /// dernières notes) et accès rapide.
@@ -44,6 +51,7 @@ class HomeScreen extends ConsumerWidget {
     final DateTime monday = mondayOf(focusDay);
     final DataState<WeekSchedule> week = ref.watch(scheduleControllerProvider(monday));
     final DataState<GradesSnapshot> grades = ref.watch(gradesControllerProvider(''));
+    final UpdateState updateState = ref.watch(updateControllerProvider);
     final AuthState auth = ref.watch(authControllerProvider);
     final String email = auth is AuthSignedIn ? auth.email : '';
     final WeekSchedule? weekData = week.data;
@@ -74,7 +82,10 @@ class HomeScreen extends ConsumerWidget {
           IconButton(
             tooltip: 'Actualiser',
             icon: const Icon(Icons.sync_rounded),
-            onPressed: refreshAll,
+            onPressed: () {
+              ExpressiveHaptics.perform(HapticFeedbackKind.light);
+              refreshAll();
+            },
           ),
           IconButton(
             tooltip: 'Se déconnecter',
@@ -86,93 +97,124 @@ class HomeScreen extends ConsumerWidget {
       body: ExpressiveRefreshIndicator(
         onRefresh: refreshAll,
         refreshing: week.isRefreshing || grades.isRefreshing,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        DateFormatFr.dayLong(now),
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: theme.colorScheme.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Bonjour 👋',
-                        style: theme.textTheme.headlineMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                      if (email.isNotEmpty)
-                        Text(
-                          email,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium
-                              ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                ProfileShape(
-                  email: email,
-                  tooltip: 'Paramètres',
-                  onTap: () => openTab(HomeTab.settings),
-                ),
-              ],
+        child: ReadableContentWidth(
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(
+              ExpressiveSpacing.standard,
+              ExpressiveSpacing.small,
+              ExpressiveSpacing.standard,
+              ExpressiveSpacing.extraLarge + MediaQuery.paddingOf(context).bottom,
             ),
-            const SizedBox(height: 16),
-            const SectionTitle('Prochain cours'),
-            _NextCourseCard(
-              state: week,
-              summary: summary,
-              now: now,
-              onRetry: refreshWeek,
-              onShowDay: showDay,
-              onFindNext: findNextCourses,
-            ),
-            if (summary != null && !summary.weekend) ...[
-              const SizedBox(height: 12),
-              _RemainingTile(count: summary.remaining),
-              const SizedBox(height: 16),
-              SectionTitle(
-                'Aujourd\'hui',
-                actionLabel: 'Planning',
-                onAction: () => showDay(now),
-              ),
-              if (summary.today.isEmpty)
-                const _MutedLine('Aucun cours aujourd\'hui.')
-              else
-                for (final Course course in summary.today)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: CourseTile(
-                      course: course,
-                      highlighted: identical(course, summary.ongoing),
+            children: [
+              StaggeredReveal(
+                index: 0,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            DateFormatFr.dayLong(now),
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Bonjour 👋',
+                            style: theme.textTheme.headlineMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          if (email.isNotEmpty)
+                            Text(
+                              email,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium
+                                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 12),
+                    ProfileShape(
+                      email: email,
+                      tooltip: 'Paramètres',
+                      onTap: () {
+                        ExpressiveHaptics.perform(HapticFeedbackKind.selection);
+                        openTab(HomeTab.settings);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: ExpressiveSpacing.standard),
+              if (updateState case UpdateAvailable(:final GitHubRelease release)) ...[
+                _UpdateAvailableBanner(
+                  release: release,
+                  onTap: () => showUpdateSheet(context),
+                ),
+                const SizedBox(height: ExpressiveSpacing.standard),
+              ],
+              const SectionTitle('Prochain cours'),
+              StaggeredReveal(
+                index: 1,
+                child: _NextCourseCard(
+                  state: week,
+                  summary: summary,
+                  now: now,
+                  onRetry: refreshWeek,
+                  onShowDay: showDay,
+                  onFindNext: findNextCourses,
+                ),
+              ),
+              if (summary != null && !summary.weekend) ...[
+                const SizedBox(height: ExpressiveSpacing.medium),
+                StaggeredReveal(
+                  index: 2,
+                  child: _RemainingTile(count: summary.remaining),
+                ),
+                const SizedBox(height: ExpressiveSpacing.standard),
+                SectionTitle(
+                  'Aujourd\'hui',
+                  actionLabel: 'Planning',
+                  onAction: () => showDay(now),
+                ),
+                if (summary.today.isEmpty)
+                  const _MutedLine('Aucun cours aujourd\'hui.')
+                else
+                  for (int i = 0; i < summary.today.length; i++)
+                    CourseTile(
+                      course: summary.today[i],
+                      highlighted: identical(summary.today[i], summary.ongoing),
+                      segmentedIndex: i,
+                      segmentedCount: summary.today.length,
+                    ),
+              ],
+              const SizedBox(height: ExpressiveSpacing.standard),
+              SectionTitle(
+                'Dernières notes',
+                actionLabel: 'Toutes',
+                onAction: () => openTab(HomeTab.grades),
+              ),
+              StaggeredReveal(
+                index: 3,
+                child: _LatestGrades(state: grades, onRetry: refreshGrades),
+              ),
+              const SizedBox(height: ExpressiveSpacing.standard),
+              const SectionTitle('Accès rapide'),
+              StaggeredReveal(
+                index: 4,
+                child: _QuickAccess(
+                  onSchedule: () => showDay(now),
+                  onGrades: () => openTab(HomeTab.grades),
+                ),
+              ),
             ],
-            const SizedBox(height: 16),
-            SectionTitle(
-              'Dernières notes',
-              actionLabel: 'Toutes',
-              onAction: () => openTab(HomeTab.grades),
-            ),
-            _LatestGrades(state: grades, onRetry: refreshGrades),
-            const SizedBox(height: 16),
-            const SectionTitle('Accès rapide'),
-            _QuickAccess(
-              onSchedule: () => showDay(now),
-              onGrades: () => openTab(HomeTab.grades),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -358,13 +400,8 @@ class _HeroCard extends StatelessWidget {
   final MaterialShape shape;
   final IconData icon;
   final String title;
-
-  /// Couleur de la matière ; à défaut, couleurs primaires du thème.
   final Color? accent;
-
-  /// Erreur : couleurs d'erreur.
   final bool danger;
-
   final String? label;
   final String? details;
   final Widget? progress;
@@ -381,74 +418,77 @@ class _HeroCard extends StatelessWidget {
     final (Color fill, Color ink) = danger
         ? (scheme.errorContainer, scheme.onErrorContainer)
         : subject != null
-            ? (
-                subject.withValues(alpha: theme.brightness == Brightness.dark ? 0.28 : 0.16),
-                subject,
-              )
+            ? scheme.tonalPair(subject)
             : (scheme.primaryContainer, scheme.onPrimaryContainer);
     final String? tag = label;
     final String? text = details;
     final Widget? bar = progress;
     final String? note = footer;
     final Widget? trailing = action;
-    return Card(
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ShapeBadge(
-                shape: shape,
-                size: 56,
-                color: fill,
-                child: Icon(icon, color: ink, size: 26),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (tag != null) ...[
-                      Text(
-                        tag,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: scheme.primary,
-                          letterSpacing: 1.2,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                    ],
-                    Text(
-                      title,
-                      style: tag != null
-                          ? theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)
-                          : theme.textTheme.titleMedium,
-                    ),
-                    if (text != null) ...[
-                      SizedBox(height: tag != null ? 4 : 2),
-                      Text(text, style: theme.textTheme.bodyMedium?.copyWith(color: muted)),
-                    ],
-                    if (bar != null) ...[
-                      const SizedBox(height: 10),
-                      bar,
-                    ],
-                    if (note != null) ...[
-                      const SizedBox(height: 8),
-                      Text(note, style: theme.textTheme.bodySmall?.copyWith(color: muted)),
-                    ],
-                    if (trailing != null) ...[
-                      const SizedBox(height: 8),
-                      trailing,
-                    ],
-                  ],
-                ),
-              ),
-            ],
+
+    final Widget body = Padding(
+      padding: const EdgeInsets.all(ExpressiveSpacing.large),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ShapeBadge(
+            shape: shape,
+            size: 56,
+            color: fill,
+            child: Icon(icon, color: ink, size: 26),
           ),
-        ),
+          const SizedBox(width: ExpressiveSpacing.standard),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (tag != null) ...[
+                  Text(
+                    tag,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: scheme.primary,
+                      letterSpacing: 1.2,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                ],
+                Text(
+                  title,
+                  style: tag != null
+                      ? theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)
+                      : theme.textTheme.titleMedium,
+                ),
+                if (text != null) ...[
+                  SizedBox(height: tag != null ? 4 : 2),
+                  Text(text, style: theme.textTheme.bodyMedium?.copyWith(color: muted)),
+                ],
+                if (bar != null) ...[
+                  const SizedBox(height: 10),
+                  bar,
+                ],
+                if (note != null) ...[
+                  const SizedBox(height: 8),
+                  Text(note, style: theme.textTheme.bodySmall?.copyWith(color: muted)),
+                ],
+                if (trailing != null) ...[
+                  const SizedBox(height: 8),
+                  trailing,
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return ExpressiveClickable(
+      borderRadius: ExpressiveShapes.heroCardRadius,
+      pressedScale: 0.97,
+      onTap: onTap,
+      child: Card(
+        shape: ExpressiveShapes.heroCardShape,
+        child: body,
       ),
     );
   }
@@ -527,10 +567,11 @@ class _LatestGrades extends StatelessWidget {
     if (latest.isEmpty) return const _MutedLine('Aucune note pour l\'instant.');
     return Column(
       children: [
-        for (final Grade grade in latest)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: GradeTile(grade: grade),
+        for (int i = 0; i < latest.length; i++)
+          GradeTile(
+            grade: latest[i],
+            segmentedIndex: i,
+            segmentedCount: latest.length,
           ),
       ],
     );
@@ -546,7 +587,6 @@ class _QuickAccess extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    final bool dark = Theme.of(context).brightness == Brightness.dark;
     return Row(
       children: [
         Expanded(
@@ -559,14 +599,14 @@ class _QuickAccess extends StatelessWidget {
             onTap: onSchedule,
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: ExpressiveSpacing.medium),
         Expanded(
           child: _QuickTile(
             shape: MaterialShapes.gem,
             icon: Icons.school_rounded,
             label: 'Mes notes',
-            background: dark ? const Color(0xFF134E48) : const Color(0xFFCCF2EC),
-            foreground: dark ? const Color(0xFF5EEAD4) : const Color(0xFF0F766E),
+            background: scheme.tertiaryContainer,
+            foreground: scheme.onTertiaryContainer,
             onTap: onGrades,
           ),
         ),
@@ -594,11 +634,13 @@ class _QuickTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: InkWell(
-        onTap: onTap,
+    return ExpressiveClickable(
+      borderRadius: ExpressiveShapes.cardRadius,
+      pressedScale: 0.95,
+      onTap: onTap,
+      child: Card(
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(ExpressiveSpacing.standard),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -608,7 +650,7 @@ class _QuickTile extends StatelessWidget {
                 color: background,
                 child: Icon(icon, color: foreground),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: ExpressiveSpacing.medium),
               Text(
                 label,
                 style: Theme.of(context)
@@ -637,6 +679,69 @@ class _MutedLine extends StatelessWidget {
       child: Text(
         text,
         style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+      ),
+    );
+  }
+}
+
+class _UpdateAvailableBanner extends StatelessWidget {
+  const _UpdateAvailableBanner({required this.release, required this.onTap});
+
+  final GitHubRelease release;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    return ExpressiveClickable(
+      borderRadius: ExpressiveShapes.cardRadius,
+      pressedScale: 0.97,
+      onTap: onTap,
+      child: Card(
+        color: scheme.primaryContainer,
+        child: Padding(
+          padding: const EdgeInsets.all(ExpressiveSpacing.standard),
+          child: Row(
+            children: [
+              ShapeBadge(
+                shape: MaterialShapes.softBurst,
+                size: 44,
+                color: scheme.primary,
+                child: Icon(
+                  Icons.system_update_rounded,
+                  size: 22,
+                  color: scheme.onPrimary,
+                ),
+              ),
+              const SizedBox(width: ExpressiveSpacing.medium),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Mise à jour v${release.version} disponible',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: scheme.onPrimaryContainer,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      'Appuyez pour installer depuis GitHub',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onPrimaryContainer.withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.arrow_forward_rounded,
+                color: scheme.onPrimaryContainer,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

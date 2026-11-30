@@ -1,42 +1,42 @@
 import 'package:flutter/material.dart';
 
-/// Palette centrale de MyGalia.
+import 'package:mygalia/core/theme/expressive_color_mode.dart';
+
+/// Palette centrale de MyGalia, alignée sur Expressive Android Kit.
 ///
-/// Direction artistique : minimalisme « Nothing OS / Pixel » —
-/// une base de neutres très sobres (presque noir / blanc cassé) rehaussée
-/// par un accent indigo/violet utilisé avec parcimonie.
-///
-/// On expose deux [ColorScheme] générés via [ColorScheme.fromSeed] (Material 3),
-/// puis on affine quelques tons de surface pour obtenir des fonds « encre »
-/// en mode sombre, plus proches de l'esthétique voulue que le rendu par défaut.
+/// Direction artistique : tonal-first Material 3 Expressive —
+/// surfaces tonales propres (`surfaceContainer*`), accent dynamique Material You
+/// sur Android 12+ (ou indigo MyGalia par défaut), et 4 modes de surface
+/// (`light`, `dark`, `dusk`, `oled`).
 abstract final class AppColors {
   AppColors._();
 
-  /// Couleur graine par défaut : indigo moderne. Toute l'harmonie M3 en
-  /// découle quand le système ne fournit pas de couleur (avant Android 12).
+  /// Couleur graine par défaut : indigo moderne.
   static const Color seed = Color(0xFF6366F1);
 
-  /// Accent secondaire discret (violet) pour les états sélectionnés.
+  /// Accent secondaire discret (violet).
   static const Color accent = Color(0xFF8B5CF6);
 
-  // --- Neutres « encre » (mode sombre, style Nothing OS) -------------------
-  static const Color inkBackground = Color(0xFF0A0A0B); // fond quasi noir
-  static const Color inkSurface = Color(0xFF141416); // cartes / feuilles
-  static const Color inkSurfaceHigh = Color(0xFF1D1D21); // éléments surélevés
+  // --- Neutres « encre » (mode sombre) -------------------------------------
+  static const Color inkBackground = Color(0xFF0E0E11);
+  static const Color inkSurface = Color(0xFF151519);
+  static const Color inkSurfaceLow = Color(0xFF19191E);
+  static const Color inkSurfaceContainer = Color(0xFF1E1E24);
+  static const Color inkSurfaceHigh = Color(0xFF24242B);
+  static const Color inkSurfaceHighest = Color(0xFF2C2C35);
 
   // --- Neutres clairs ------------------------------------------------------
-  static const Color paperBackground = Color(0xFFFBFBFD); // blanc cassé
+  static const Color paperBackground = Color(0xFFF9F9FC);
   static const Color paperSurface = Color(0xFFFFFFFF);
 
-  /// Rouge d'erreur cohérent entre les deux thèmes.
+  /// Rouge d'erreur cohérent entre les thèmes.
   static const Color danger = Color(0xFFE5484D);
 
   // -------------------------------------------------------------------------
   // ColorSchemes
   // -------------------------------------------------------------------------
 
-  /// Schéma clair : neutres papier + accent tiré de [accentSeed] (la
-  /// couleur du fond d'écran sur Android 12+), indigo à défaut.
+  /// Schéma clair : neutres papier + accent tiré de [accentSeed].
   static ColorScheme light([Color? accentSeed]) => ColorScheme.fromSeed(
         seedColor: accentSeed ?? seed,
         brightness: Brightness.light,
@@ -46,7 +46,7 @@ abstract final class AppColors {
         surfaceContainerLowest: paperBackground,
       );
 
-  /// Schéma sombre : fonds « encre » pour un rendu plus profond que le défaut.
+  /// Schéma sombre : hiérarchie tonale « encre » à 5 niveaux.
   static ColorScheme dark([Color? accentSeed]) => ColorScheme.fromSeed(
         seedColor: accentSeed ?? seed,
         brightness: Brightness.dark,
@@ -54,6 +54,26 @@ abstract final class AppColors {
       ).copyWith(
         surface: inkSurface,
         surfaceContainerLowest: inkBackground,
-        surfaceContainerHighest: inkSurfaceHigh,
+        surfaceContainerLow: inkSurfaceLow,
+        surfaceContainer: inkSurfaceContainer,
+        surfaceContainerHigh: inkSurfaceHigh,
+        surfaceContainerHighest: inkSurfaceHighest,
       );
+
+  /// Schéma Crépuscule (Dusk) : sombre adouci par relèvement tonal.
+  static ColorScheme dusk([Color? accentSeed]) => dark(accentSeed).toDuskScheme();
+
+  /// Schéma OLED : noir pur `#000000` sur les surfaces de fond.
+  static ColorScheme oled([Color? accentSeed]) => dark(accentSeed).toOledScheme();
+
+  /// Résout le [ColorScheme] sombre approprié pour [mode].
+  static ColorScheme darkForMode(ExpressiveColorMode mode, [Color? accentSeed]) =>
+      switch (mode) {
+        ExpressiveColorMode.dusk => dusk(accentSeed),
+        ExpressiveColorMode.oled => oled(accentSeed),
+        ExpressiveColorMode.dark ||
+        ExpressiveColorMode.system ||
+        ExpressiveColorMode.light =>
+          dark(accentSeed),
+      };
 }

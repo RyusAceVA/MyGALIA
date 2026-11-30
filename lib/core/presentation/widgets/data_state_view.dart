@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 
 import 'package:mygalia/core/network/failure.dart';
 import 'package:mygalia/core/presentation/data_state.dart';
+import 'package:mygalia/core/presentation/expressive/expressive_feedback.dart';
 import 'package:mygalia/core/presentation/expressive/expressive_refresh_indicator.dart';
 import 'package:mygalia/core/presentation/expressive/loading_indicator.dart';
 import 'package:mygalia/core/presentation/expressive/material_shapes.dart';
-import 'package:mygalia/core/presentation/expressive/shape_badge.dart';
 import 'package:mygalia/core/presentation/expressive/wavy_progress_indicator.dart';
+import 'package:mygalia/core/theme/expressive_tokens.dart';
 import 'package:mygalia/core/utils/date_format_fr.dart';
 
 /// Affiche un [DataState] :
@@ -66,11 +67,18 @@ class DataStateView<T> extends StatelessWidget {
     return ExpressiveRefreshIndicator(
       onRefresh: onRefresh,
       refreshing: state.isRefreshing,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        // La marge basse inclut la barre de navigation flottante.
-        padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
-        children: children,
+      child: ReadableContentWidth(
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          // La marge basse inclut la barre de navigation flottante.
+          padding: EdgeInsets.fromLTRB(
+            ExpressiveSpacing.standard,
+            ExpressiveSpacing.small,
+            ExpressiveSpacing.standard,
+            ExpressiveSpacing.extraLarge + MediaQuery.paddingOf(context).bottom,
+          ),
+          children: children,
+        ),
       ),
     );
   }
@@ -125,35 +133,18 @@ class ErrorPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
     final (IconData icon, String title) = describeFailure(failure);
     return Padding(
-      padding: const EdgeInsets.only(top: 96),
-      child: Column(
-        children: [
-          ShapeBadge(
-            shape: MaterialShapes.cookie6,
-            initialShape: MaterialShapes.circle,
-            size: 88,
-            color: theme.colorScheme.errorContainer,
-            child: Icon(icon, size: 40, color: theme.colorScheme.onErrorContainer),
-          ),
-          const SizedBox(height: 16),
-          Text(title, style: theme.textTheme.titleLarge, textAlign: TextAlign.center),
-          const SizedBox(height: 8),
-          Text(
-            failure.message,
-            style: theme.textTheme.bodyMedium
-                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 24),
-          FilledButton.icon(
-            onPressed: onRetry,
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('Réessayer'),
-          ),
-        ],
+      padding: const EdgeInsets.only(top: 48),
+      child: ExpressiveStateView(
+        icon: icon,
+        title: title,
+        description: failure.message,
+        shape: MaterialShapes.cookie6,
+        isError: true,
+        actionLabel: 'Réessayer',
+        actionIcon: Icons.refresh_rounded,
+        onAction: onRetry,
       ),
     );
   }

@@ -1,17 +1,32 @@
 import 'package:flutter/material.dart';
 
+import 'package:mygalia/core/presentation/expressive/segmented_list_card.dart';
 import 'package:mygalia/core/utils/date_format_fr.dart';
 import 'package:mygalia/features/schedule/domain/course.dart';
 
 /// Carte d'une séance : horaires, matière, formateur, salle, groupe.
 /// La présence en entreprise est affichée comme telle, en teinte neutre.
+///
+/// Optimisée 120 Hz : suppression de `IntrinsicHeight` (double passe de layout)
+/// au profit d'un liseré peint directement en phase de peinture (`CustomPaint`)
+/// et prise en charge native du style segmenté M3E ([SegmentedListCard]).
 class CourseTile extends StatelessWidget {
-  const CourseTile({super.key, required this.course, this.highlighted = false});
+  const CourseTile({
+    super.key,
+    required this.course,
+    this.highlighted = false,
+    this.segmentedIndex,
+    this.segmentedCount,
+  });
 
   final Course course;
 
   /// Séance en cours : bordure accentuée.
   final bool highlighted;
+
+  /// Position dans une liste segmentée M3E (facultatif).
+  final int? segmentedIndex;
+  final int? segmentedCount;
 
   @override
   Widget build(BuildContext context) {
@@ -23,20 +38,14 @@ class CourseTile extends StatelessWidget {
     final String? teachers = company ? null : course.teachers;
     final String? group = course.group;
 
-    return Card(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: highlighted
-            ? BorderSide(color: scheme.primary, width: 1.5)
-            : BorderSide.none,
-      ),
-      child: IntrinsicHeight(
+    final Widget content = CustomPaint(
+      painter: _AccentStripePainter(color: accent, width: 6),
+      child: Padding(
+        padding: const EdgeInsets.only(left: 6),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(width: 6, color: accent),
-            // Colonne des horaires à sa largeur naturelle (chiffres à chasse
-            // fixe) : jamais tronquée, même en grand texte.
+            // Colonne des horaires à sa largeur naturelle : jamais tronquée.
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 16, 4, 16),
               child: Column(
@@ -79,7 +88,53 @@ class CourseTile extends StatelessWidget {
         ),
       ),
     );
+
+    final int? idx = segmentedIndex;
+    final int? count = segmentedCount;
+    if (idx != null && count != null) {
+      return RepaintBoundary(
+        child: SegmentedListCard(
+          index: idx,
+          count: count,
+          selected: highlighted,
+          selectedContainerColor: scheme.primaryContainer.withValues(alpha: 0.45),
+          borderColor: highlighted ? scheme.primary : null,
+          child: content,
+        ),
+      );
+    }
+
+    return RepaintBoundary(
+      child: Card(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: highlighted
+              ? BorderSide(color: scheme.primary, width: 1.5)
+              : BorderSide.none,
+        ),
+        child: content,
+      ),
+    );
   }
+}
+
+class _AccentStripePainter extends CustomPainter {
+  const _AccentStripePainter({required this.color, required this.width});
+
+  final Color color;
+  final double width;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, width, size.height),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _AccentStripePainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.width != width;
 }
 
 class _IconLine extends StatelessWidget {

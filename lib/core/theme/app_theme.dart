@@ -1,19 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:mygalia/core/theme/app_colors.dart';
 import 'package:mygalia/core/theme/app_radius.dart';
+import 'package:mygalia/core/theme/expressive_color_mode.dart';
+import 'package:mygalia/core/theme/expressive_tokens.dart';
 
-/// Fabrique des thèmes Material 3 (clair / sombre) de MyGalia.
+/// Fabrique des thèmes Material 3 Expressive de MyGalia (Clair / Sombre /
+/// Crépuscule / OLED).
 ///
-/// Philosophie :
-///   * Material 3 « Expressive » — angles très arrondis, surfaces douces,
-///     hiérarchie typographique marquée.
-///   * Typo : Space Grotesk pour les titres (caractère « tech/Nothing »),
-///     Inter pour le corps de texte (lisibilité).
-///   * Transitions de page unifiées et fluides sur toutes les plateformes.
-///
-/// Tout est exposé en statique : aucun état, on ne construit les [ThemeData]
-/// qu'une fois au démarrage.
+/// Les instances [ThemeData] sont mémorisées par clé `(mode, accentSeed)` pour
+/// éviter toute reconstruction inutile lors des rebuilds racine (règle 120 Hz
+/// d'Expressive Android Kit).
 abstract final class AppTheme {
   AppTheme._();
 
@@ -21,20 +19,63 @@ abstract final class AppTheme {
   static const String bodyFont = 'Inter';
   static const String titleFont = 'SpaceGrotesk';
 
-  /// [accentSeed] : couleur d'accent du système (fond d'écran), si connue.
-  static ThemeData light([Color? accentSeed]) => _build(AppColors.light(accentSeed));
-  static ThemeData dark([Color? accentSeed]) => _build(AppColors.dark(accentSeed));
+  static final Map<(ExpressiveColorMode, int?), ThemeData> _cache =
+      <(ExpressiveColorMode, int?), ThemeData>{};
 
-  // -------------------------------------------------------------------------
-  // Construction commune : on dérive tout le thème du ColorScheme fourni,
-  // ce qui garantit que clair et sombre restent parfaitement symétriques.
-  // -------------------------------------------------------------------------
+  /// Thème clair mémorisé.
+  static ThemeData light([Color? accentSeed]) => _cached(
+        ExpressiveColorMode.light,
+        accentSeed,
+        () => _build(AppColors.light(accentSeed)),
+      );
+
+  /// Thème sombre mémorisé (accepte [ExpressiveColorMode.dark],
+  /// [ExpressiveColorMode.dusk] ou [ExpressiveColorMode.oled]).
+  static ThemeData dark([
+    Color? accentSeed,
+    ExpressiveColorMode mode = ExpressiveColorMode.dark,
+  ]) {
+    final ExpressiveColorMode resolvedMode = switch (mode) {
+      ExpressiveColorMode.dusk => ExpressiveColorMode.dusk,
+      ExpressiveColorMode.oled => ExpressiveColorMode.oled,
+      _ => ExpressiveColorMode.dark,
+    };
+    return _cached(
+      resolvedMode,
+      accentSeed,
+      () => _build(AppColors.darkForMode(resolvedMode, accentSeed)),
+    );
+  }
+
+  /// Style des barres système (statut + navigation) synchronisé avec le thème.
+  static SystemUiOverlayStyle systemOverlayStyle(Brightness brightness) {
+    final bool isDark = brightness == Brightness.dark;
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      systemNavigationBarContrastEnforced: false,
+    );
+  }
+
+  static ThemeData _cached(
+    ExpressiveColorMode mode,
+    Color? accentSeed,
+    ThemeData Function() create,
+  ) {
+    final (ExpressiveColorMode, int?) key = (mode, accentSeed?.toARGB32());
+    return _cache.putIfAbsent(key, () {
+      if (_cache.length > 16) _cache.clear();
+      return create();
+    });
+  }
+
   static ThemeData _build(ColorScheme scheme) {
     final bool isDark = scheme.brightness == Brightness.dark;
+    final bool isOled = scheme.isOled;
 
-    // Typographie : on part du textTheme M3 par défaut adapté au brightness,
-    // puis on applique les deux familles, embarquées dans l'app
-    // (assets/fonts) : aucun téléchargement, même rendu hors ligne.
     final TextTheme baseText =
         (isDark ? Typography.material2021().white : Typography.material2021().black);
     TextStyle? title(TextStyle? style, FontWeight weight) =>
@@ -48,18 +89,18 @@ abstract final class AppTheme {
       headlineMedium: title(body.headlineMedium, FontWeight.w600),
       headlineSmall: title(body.headlineSmall, FontWeight.w600),
       titleLarge: title(body.titleLarge, FontWeight.w600),
+      titleMedium: body.titleMedium?.copyWith(fontWeight: FontWeight.w600),
     );
+
+    final Color cardColor = isDark ? scheme.surfaceContainerLow : scheme.surface;
 
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor: scheme.surfaceContainerLowest,
       textTheme: textTheme,
-      splashFactory: InkSparkle.splashFactory, // ripple « Expressive »
+      splashFactory: InkSparkle.splashFactory,
 
-      // --- Transitions de page fluides et cohérentes multi-plateformes -----
-      // ZoomPageTransitionsBuilder = transition M3 (fondu + léger zoom),
-      // appliquée partout pour un ressenti homogène.
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
           TargetPlatform.android: ZoomPageTransitionsBuilder(),
@@ -70,37 +111,42 @@ abstract final class AppTheme {
         },
       ),
 
-      // --- Barre d'application : épurée, sans ombre -------------------------
       appBarTheme: AppBarTheme(
         elevation: 0,
-        scrolledUnderElevation: 0.5,
+        scrolledUnderElevation: 0,
         centerTitle: false,
         backgroundColor: scheme.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
-        // Titre court et discret (comme l'ancienne app) : le contenu prime.
-        titleTextStyle: textTheme.titleMedium?.copyWith(
+        systemOverlayStyle: systemOverlayStyle(scheme.brightness),
+        titleTextStyle: textTheme.titleLarge?.copyWith(
           fontWeight: FontWeight.w700,
           color: scheme.onSurface,
         ),
       ),
 
-      // --- Cartes : angles très arrondis, ombre quasi absente --------------
+      // Cartes M3E : surface tonale (sans ombre), bordure subtile en mode OLED.
       cardTheme: CardThemeData(
         elevation: 0,
-        color: scheme.surface,
+        color: cardColor,
         surfaceTintColor: Colors.transparent,
         margin: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
-        shape: const RoundedRectangleBorder(borderRadius: AppRadius.card),
+        shape: RoundedRectangleBorder(
+          borderRadius: ExpressiveShapes.cardRadius,
+          side: isOled
+              ? BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.4))
+              : BorderSide.none,
+        ),
       ),
 
-      // --- Champs de saisie : remplis, bordures arrondies 16px -------------
+      // Champs de saisie doux.
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: scheme.surfaceContainerHighest.withValues(alpha: isDark ? 0.4 : 0.6),
+        fillColor: isDark
+            ? scheme.surfaceContainerHigh.withValues(alpha: isOled ? 0.75 : 0.65)
+            : scheme.surfaceContainerHighest.withValues(alpha: 0.55),
         contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
         hintStyle: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-        // Pas de bordure au repos -> aspect « surface douce ».
         border: const OutlineInputBorder(
           borderRadius: AppRadius.input,
           borderSide: BorderSide.none,
@@ -109,7 +155,6 @@ abstract final class AppTheme {
           borderRadius: AppRadius.input,
           borderSide: BorderSide.none,
         ),
-        // À la sélection, l'accent primaire souligne le champ actif.
         focusedBorder: OutlineInputBorder(
           borderRadius: AppRadius.input,
           borderSide: BorderSide(color: scheme.primary, width: 1.5),
@@ -124,62 +169,74 @@ abstract final class AppTheme {
         ),
       ),
 
-      // --- Boutons : hauteur confortable, coins pleinement arrondis --------
+      // Boutons M3 Expressive : hauteur 56dp, forme pilule complète.
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size.fromHeight(56),
           textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-          shape: const RoundedRectangleBorder(borderRadius: AppRadius.input),
+          shape: const StadiumBorder(),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           elevation: 0,
           minimumSize: const Size.fromHeight(56),
-          shape: const RoundedRectangleBorder(borderRadius: AppRadius.input),
+          shape: const StadiumBorder(),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size.fromHeight(56),
           side: BorderSide(color: scheme.outlineVariant),
-          shape: const RoundedRectangleBorder(borderRadius: AppRadius.input),
+          shape: const StadiumBorder(),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(AppRadius.sm)),
-          ),
+          shape: const StadiumBorder(),
         ),
       ),
 
-      // --- Chips : forme « pilule » ---------------------------------------
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(
+          selectedBackgroundColor: scheme.secondaryContainer,
+          selectedForegroundColor: scheme.onSecondaryContainer,
+          backgroundColor: scheme.surfaceContainerLow,
+          foregroundColor: scheme.onSurfaceVariant,
+          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+          shape: const StadiumBorder(),
+        ),
+      ),
+
       chipTheme: ChipThemeData(
         shape: const StadiumBorder(),
-        side: BorderSide(color: scheme.outlineVariant),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
         backgroundColor: scheme.surfaceContainerHigh,
         selectedColor: scheme.secondaryContainer,
         labelStyle: textTheme.labelLarge,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       ),
 
-      // --- Feuilles / dialogs : large arrondi supérieur --------------------
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: scheme.surface,
+        backgroundColor: scheme.surfaceContainerLow,
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
-        ),
+        constraints: const BoxConstraints(maxWidth: 640),
+        shape: const RoundedRectangleBorder(borderRadius: ExpressiveShapes.sheetRadius),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: scheme.surface,
+        backgroundColor: scheme.surfaceContainerHigh,
         surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(borderRadius: AppRadius.sheet),
       ),
 
-      // --- Navigation basse : sobre, sans teinte de surface ---------------
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: scheme.inverseSurface,
+        contentTextStyle: textTheme.bodyMedium?.copyWith(color: scheme.onInverseSurface),
+        shape: const RoundedRectangleBorder(borderRadius: ExpressiveShapes.cardRadius),
+      ),
+
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: scheme.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
@@ -189,8 +246,22 @@ abstract final class AppTheme {
         labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
       ),
 
+      navigationRailTheme: NavigationRailThemeData(
+        backgroundColor: isOled ? Colors.black : scheme.surfaceContainer,
+        indicatorColor: scheme.secondaryContainer,
+        selectedIconTheme: IconThemeData(color: scheme.onSecondaryContainer),
+        unselectedIconTheme: IconThemeData(color: scheme.onSurfaceVariant),
+        selectedLabelTextStyle: textTheme.labelMedium?.copyWith(
+          color: scheme.onSurface,
+          fontWeight: FontWeight.w700,
+        ),
+        unselectedLabelTextStyle: textTheme.labelMedium?.copyWith(
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
+
       dividerTheme: DividerThemeData(
-        color: scheme.outlineVariant.withValues(alpha: 0.5),
+        color: scheme.outlineVariant.withValues(alpha: 0.45),
         space: 1,
         thickness: 1,
       ),

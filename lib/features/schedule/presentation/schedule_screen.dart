@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mygalia/core/presentation/data_state.dart';
+import 'package:mygalia/core/presentation/expressive/expressive_feedback.dart';
+import 'package:mygalia/core/presentation/expressive/expressive_haptics.dart';
+import 'package:mygalia/core/presentation/expressive/expressive_motion.dart';
 import 'package:mygalia/core/presentation/expressive/loading_indicator.dart';
 import 'package:mygalia/core/presentation/expressive/material_shapes.dart';
-import 'package:mygalia/core/presentation/expressive/shape_badge.dart';
 import 'package:mygalia/core/presentation/widgets/data_state_view.dart';
+import 'package:mygalia/core/theme/expressive_tokens.dart';
 import 'package:mygalia/core/utils/date_format_fr.dart';
 import 'package:mygalia/features/schedule/data/calendar_exporter.dart';
 import 'package:mygalia/features/schedule/domain/course.dart';
@@ -47,33 +50,46 @@ class ScheduleScreen extends ConsumerWidget {
           IconButton(
             tooltip: 'Aujourd\'hui',
             icon: const Icon(Icons.today_outlined),
-            onPressed: () => select(DateTime.now()),
+            onPressed: () {
+              ExpressiveHaptics.perform(HapticFeedbackKind.selection);
+              select(DateTime.now());
+            },
           ),
         ],
       ),
       body: Column(
         children: [
-          _WeekHeader(
-            monday: monday,
-            onPrevious: () =>
-                select(DateTime(selected.year, selected.month, selected.day - 7)),
-            onNext: () =>
-                select(DateTime(selected.year, selected.month, selected.day + 7)),
-          ),
-          _DayStrip(
-            monday: monday,
-            selected: selected,
-            week: state.data,
-            onSelected: select,
-          ),
-          _PeriodJumpBar(
-            searching: searching,
-            onJump: (PeriodJumpDirection direction) =>
-                jumpToPeriod(context, ref, from: selected, direction: direction),
-          ),
-          SearchProgressBar(
-            visible: searching != null,
-            semanticsLabel: 'Recherche des cours',
+          ReadableContentWidth(
+            child: Column(
+              children: [
+                _WeekHeader(
+                  monday: monday,
+                  onPrevious: () {
+                    ExpressiveHaptics.perform(HapticFeedbackKind.selection);
+                    select(DateTime(selected.year, selected.month, selected.day - 7));
+                  },
+                  onNext: () {
+                    ExpressiveHaptics.perform(HapticFeedbackKind.selection);
+                    select(DateTime(selected.year, selected.month, selected.day + 7));
+                  },
+                ),
+                _DayStrip(
+                  monday: monday,
+                  selected: selected,
+                  week: state.data,
+                  onSelected: select,
+                ),
+                _PeriodJumpBar(
+                  searching: searching,
+                  onJump: (PeriodJumpDirection direction) =>
+                      jumpToPeriod(context, ref, from: selected, direction: direction),
+                ),
+                SearchProgressBar(
+                  visible: searching != null,
+                  semanticsLabel: 'Recherche des cours',
+                ),
+              ],
+            ),
           ),
           Expanded(
             // Balayer horizontalement change de jour (et de semaine aux bords).
@@ -81,8 +97,14 @@ class ScheduleScreen extends ConsumerWidget {
               behavior: HitTestBehavior.translucent,
               onHorizontalDragEnd: (DragEndDetails details) {
                 final double velocity = details.primaryVelocity ?? 0;
-                if (velocity < -250) select(nextWeekday(selected));
-                if (velocity > 250) select(previousWeekday(selected));
+                if (velocity < -250) {
+                  ExpressiveHaptics.perform(HapticFeedbackKind.selection);
+                  select(nextWeekday(selected));
+                }
+                if (velocity > 250) {
+                  ExpressiveHaptics.perform(HapticFeedbackKind.selection);
+                  select(previousWeekday(selected));
+                }
               },
               child: DataStateView<WeekSchedule>(
                 state: state,
@@ -110,10 +132,11 @@ class ScheduleScreen extends ConsumerWidget {
       ];
     }
     return [
-      for (final Course course in courses)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: CourseTile(course: course),
+      for (int i = 0; i < courses.length; i++)
+        CourseTile(
+          course: courses[i],
+          segmentedIndex: i,
+          segmentedCount: courses.length,
         ),
     ];
   }
@@ -124,21 +147,32 @@ class ScheduleScreen extends ConsumerWidget {
     WidgetRef ref,
     WeekSchedule? week,
   ) async {
-    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-    void say(String message) => messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
     if (week == null) {
-      say("Le planning de cette semaine n'est pas encore chargé.");
+      showExpressiveSnackBar(
+        context,
+        "Le planning de cette semaine n'est pas encore chargé.",
+        icon: Icons.schedule_rounded,
+      );
       return;
     }
     switch (await ref.read(calendarExporterProvider)(week)) {
       case CalendarExportResult.shared:
-        break;
+        ExpressiveHaptics.perform(HapticFeedbackKind.success);
       case CalendarExportResult.nothingToExport:
-        say('Aucun cours à exporter cette semaine.');
+        if (!context.mounted) return;
+        showExpressiveSnackBar(
+          context,
+          'Aucun cours à exporter cette semaine.',
+          icon: Icons.event_busy_rounded,
+        );
       case CalendarExportResult.failed:
-        say('Export impossible. Réessayez.');
+        if (!context.mounted) return;
+        showExpressiveSnackBar(
+          context,
+          'Export impossible. Réessayez.',
+          icon: Icons.error_outline_rounded,
+          isError: true,
+        );
     }
   }
 
@@ -178,21 +212,29 @@ Future<void> announcePeriodSearch(
   Future<PeriodJumpResult> search, {
   required bool next,
 }) async {
-  final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
   final PeriodJumpResult result = await search;
-  final String? message = switch (result) {
-    PeriodFound(:final DateTime day) =>
-      '${next ? 'Prochains cours' : 'Période précédente'} : ${DateFormatFr.dayInline(day)}',
-    PeriodNotFound() => next
-        ? 'Aucun cours trouvé dans les 12 prochaines semaines.'
-        : 'Aucun cours trouvé dans les 12 semaines précédentes.',
-    PeriodJumpFailed(:final failure) => failure.message,
-    PeriodJumpCancelled() => null,
+  if (!context.mounted) return;
+  final (String? message, bool isError) = switch (result) {
+    PeriodFound(:final DateTime day) => (
+        '${next ? 'Prochains cours' : 'Période précédente'} : ${DateFormatFr.dayInline(day)}',
+        false,
+      ),
+    PeriodNotFound() => (
+        next
+            ? 'Aucun cours trouvé dans les 12 prochaines semaines.'
+            : 'Aucun cours trouvé dans les 12 semaines précédentes.',
+        false,
+      ),
+    PeriodJumpFailed(:final failure) => (failure.message, true),
+    PeriodJumpCancelled() => (null, false),
   };
   if (message == null) return;
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+  showExpressiveSnackBar(
+    context,
+    message,
+    icon: isError ? Icons.error_outline_rounded : Icons.event_rounded,
+    isError: isError,
+  );
 }
 
 class _WeekHeader extends StatelessWidget {
@@ -221,7 +263,10 @@ class _WeekHeader extends StatelessWidget {
             child: Text(
               DateFormatFr.weekRangeShort(monday),
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium,
+              style: Theme.of(context)
+                  .textTheme
+                  .titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
             ),
           ),
           IconButton(
@@ -293,6 +338,7 @@ class _DayChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
+    final ExpressiveMotionConfig motion = ExpressiveMotionConfig.of(context);
     final Color foreground = selected
         ? scheme.onSecondaryContainer
         : (isToday ? scheme.primary : scheme.onSurface);
@@ -303,16 +349,20 @@ class _DayChip extends StatelessWidget {
         selected: selected,
         button: true,
         label: DateFormatFr.dayLong(day),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          decoration: BoxDecoration(
-            color: selected ? scheme.secondaryContainer : scheme.secondaryContainer.withValues(alpha: 0),
-            borderRadius: radius,
-          ),
-          child: InkWell(
-            borderRadius: radius,
-            onTap: () => onTap(day),
+        child: ExpressiveClickable(
+          borderRadius: radius,
+          pressedScale: 0.92,
+          haptic: HapticFeedbackKind.selection,
+          onTap: () => onTap(day),
+          child: AnimatedContainer(
+            duration: motion.fastEffectsDuration,
+            curve: motion.effectsCurve,
+            decoration: BoxDecoration(
+              color: selected
+                  ? scheme.secondaryContainer
+                  : scheme.secondaryContainer.withValues(alpha: 0),
+              borderRadius: radius,
+            ),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Column(
@@ -344,7 +394,7 @@ class _DayChip extends StatelessWidget {
   }
 }
 
-/// Point sous un jour de cours, petit losange creux pour l'entreprise.
+/// Point sous un jour de cours, petit anneau pour l'entreprise.
 class _KindMarker extends StatelessWidget {
   const _KindMarker({required this.kind, required this.color});
 
@@ -386,8 +436,6 @@ class _PeriodJumpBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      // Boutons flexibles : sur un petit écran (ou en grand texte), le
-      // libellé s'abrège au lieu de déborder.
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -443,8 +491,6 @@ class _JumpButton extends StatelessWidget {
       icon: searching
           ? const ExpressiveLoadingIndicator(size: 22, semanticsLabel: 'Recherche en cours')
           : Icon(icon),
-      // L'indicateur à formes dit « recherche en cours » ; le libellé
-      // dit ce que fait l'appui, sans être tronqué sur un petit écran.
       label: Text(
         searching ? 'Annuler' : label,
         maxLines: 1,
@@ -462,36 +508,18 @@ class _EmptyDay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
     final Course? upcoming = next;
     return Padding(
-      padding: const EdgeInsets.only(top: 72),
-      child: Column(
-        children: [
-          ShapeBadge(
-            shape: MaterialShapes.flower,
-            initialShape: MaterialShapes.circle,
-            size: 96,
-            color: theme.colorScheme.secondaryContainer,
-            child: Icon(
-              Icons.event_available_outlined,
-              size: 40,
-              color: theme.colorScheme.onSecondaryContainer,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text('Pas de cours ce jour', style: theme.textTheme.titleMedium),
-          if (upcoming != null) ...[
-            const SizedBox(height: 12),
-            TextButton(
-              onPressed: () => onShow(upcoming.day),
-              child: Text(
-                'Prochain cours : ${DateFormatFr.dayInline(upcoming.start)} '
+      padding: const EdgeInsets.only(top: 32),
+      child: ExpressiveStateView(
+        icon: Icons.event_available_outlined,
+        title: 'Pas de cours ce jour',
+        shape: MaterialShapes.flower,
+        actionLabel: upcoming == null
+            ? null
+            : 'Prochain cours : ${DateFormatFr.dayInline(upcoming.start)} '
                 'à ${DateFormatFr.time(upcoming.start)}',
-              ),
-            ),
-          ],
-        ],
+        onAction: upcoming == null ? null : () => onShow(upcoming.day),
       ),
     );
   }

@@ -2,16 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mygalia/core/presentation/data_state.dart';
+import 'package:mygalia/core/presentation/expressive/expressive_feedback.dart';
+import 'package:mygalia/core/presentation/expressive/expressive_haptics.dart';
 import 'package:mygalia/core/presentation/expressive/material_shapes.dart';
+import 'package:mygalia/core/presentation/expressive/segmented_list_card.dart';
 import 'package:mygalia/core/presentation/expressive/shape_badge.dart';
 import 'package:mygalia/core/presentation/widgets/data_state_view.dart';
 import 'package:mygalia/core/presentation/widgets/section_title.dart';
+import 'package:mygalia/core/theme/expressive_tokens.dart';
 import 'package:mygalia/core/utils/date_format_fr.dart';
 import 'package:mygalia/features/grades/domain/grade.dart';
 import 'package:mygalia/features/grades/presentation/grades_controller.dart';
 
 /// Notes : cursus, semestres, moyenne générale, meilleure / plus basse
-/// note, liste.
+/// note, liste segmentée M3E.
 class GradesScreen extends ConsumerWidget {
   const GradesScreen({super.key});
 
@@ -28,9 +32,6 @@ class GradesScreen extends ConsumerWidget {
     final List<SchoolClass> knownClasses = ref.watch(knownClassesProvider);
     final List<SchoolPeriod> knownPeriods = ref.watch(knownPeriodsProvider);
     final GradesSnapshot? data = state.data;
-    // Pendant le chargement d'un autre choix, les sélecteurs restent
-    // affichés. Les semestres connus sont ceux du cursus affiché : ils
-    // disparaissent quand on change de cursus.
     final List<SchoolClass> classes =
         data != null && data.classes.isNotEmpty ? data.classes : knownClasses;
     final List<SchoolPeriod> periods =
@@ -42,45 +43,51 @@ class GradesScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Notes')),
       body: Column(
         children: [
-          // Un seul cursus : rien à choisir.
-          if (classes.length > 1)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-              child: _ChoiceSelector(
-                semanticsLabel: 'Cursus',
-                choices: [
-                  for (final SchoolClass c in classes)
-                    _Choice(value: c.value, label: c.label, tooltip: c.label),
-                ],
-                selected: selectedClass,
-                onSelected: (String value) {
-                  if (value == selectedClass) return;
-                  ref.read(knownClassesProvider.notifier).state = classes;
-                  ref.read(knownPeriodsProvider.notifier).state = const <SchoolPeriod>[];
-                  ref.read(gradesPeriodProvider.notifier).state = '';
-                  ref.read(gradesClassProvider.notifier).state = value;
-                },
-              ),
+          ReadableContentWidth(
+            child: Column(
+              children: [
+                // Un seul cursus : rien à choisir.
+                if (classes.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                    child: _ChoiceSelector(
+                      semanticsLabel: 'Cursus',
+                      choices: [
+                        for (final SchoolClass c in classes)
+                          _Choice(value: c.value, label: c.label, tooltip: c.label),
+                      ],
+                      selected: selectedClass,
+                      onSelected: (String value) {
+                        if (value == selectedClass) return;
+                        ExpressiveHaptics.perform(HapticFeedbackKind.selection);
+                        ref.read(knownClassesProvider.notifier).state = classes;
+                        ref.read(knownPeriodsProvider.notifier).state = const <SchoolPeriod>[];
+                        ref.read(gradesPeriodProvider.notifier).state = '';
+                        ref.read(gradesClassProvider.notifier).state = value;
+                      },
+                    ),
+                  ),
+                if (periods.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: _ChoiceSelector(
+                      semanticsLabel: 'Semestre',
+                      choices: _periodChoices(periods),
+                      selected: selectedPeriod,
+                      onSelected: (String value) {
+                        ExpressiveHaptics.perform(HapticFeedbackKind.selection);
+                        ref.read(knownClassesProvider.notifier).state = classes;
+                        ref.read(knownPeriodsProvider.notifier).state = periods;
+                        if (classValue.isEmpty && classes.length > 1 && selectedClass != null) {
+                          ref.read(gradesClassProvider.notifier).state = selectedClass;
+                        }
+                        ref.read(gradesPeriodProvider.notifier).state = value;
+                      },
+                    ),
+                  ),
+              ],
             ),
-          if (periods.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: _ChoiceSelector(
-                semanticsLabel: 'Semestre',
-                choices: _periodChoices(periods),
-                selected: selectedPeriod,
-                onSelected: (String value) {
-                  ref.read(knownClassesProvider.notifier).state = classes;
-                  ref.read(knownPeriodsProvider.notifier).state = periods;
-                  // Le cursus affiché est figé avec le semestre : sinon le
-                  // semestre serait cherché dans le cursus par défaut.
-                  if (classValue.isEmpty && classes.length > 1 && selectedClass != null) {
-                    ref.read(gradesClassProvider.notifier).state = selectedClass;
-                  }
-                  ref.read(gradesPeriodProvider.notifier).state = value;
-                },
-              ),
-            ),
+          ),
           Expanded(
             child: DataStateView<GradesSnapshot>(
               state: state,
@@ -88,18 +95,20 @@ class GradesScreen extends ConsumerWidget {
               builder: (BuildContext context, GradesSnapshot snapshot) {
                 if (snapshot.grades.isEmpty) return const [_EmptyGrades()];
                 final GradeStats stats = GradeStats.of(snapshot.grades);
+                final List<Grade> sorted = stats.byDate;
                 return [
                   if (snapshot.unreadable > 0) ...[
                     _UnreadableNotice(count: snapshot.unreadable),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: ExpressiveSpacing.medium),
                   ],
                   _SummaryCard(stats: stats),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: ExpressiveSpacing.standard),
                   const SectionTitle('Toutes les notes'),
-                  for (final Grade grade in stats.byDate)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: GradeTile(grade: grade),
+                  for (int i = 0; i < sorted.length; i++)
+                    GradeTile(
+                      grade: sorted[i],
+                      segmentedIndex: i,
+                      segmentedCount: sorted.length,
                     ),
                 ];
               },
@@ -213,12 +222,14 @@ class _SummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final Color muted = theme.colorScheme.onSurfaceVariant;
+    final ColorScheme scheme = theme.colorScheme;
+    final Color muted = scheme.onSurfaceVariant;
     final double? average = stats.average;
     final int count = stats.byDate.length;
     return Card(
+      shape: ExpressiveShapes.heroCardShape,
       child: Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(ExpressiveSpacing.large),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -231,7 +242,7 @@ class _SummaryCard extends StatelessWidget {
                   size: 112,
                   large: true,
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: ExpressiveSpacing.standard),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -256,7 +267,7 @@ class _SummaryCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: ExpressiveSpacing.large),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -268,13 +279,13 @@ class _SummaryCard extends StatelessWidget {
                     color: successColor(theme),
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: ExpressiveSpacing.medium),
                 Expanded(
                   child: _StatColumn(
                     icon: Icons.trending_down_rounded,
                     label: 'Plus basse',
                     grade: stats.worst,
-                    color: theme.colorScheme.error,
+                    color: scheme.error,
                   ),
                 ),
               ],
@@ -302,47 +313,63 @@ class _StatColumn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final Color muted = theme.colorScheme.onSurfaceVariant;
+    final ColorScheme scheme = theme.colorScheme;
+    final Color muted = scheme.onSurfaceVariant;
     final Grade? value = grade;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(icon, size: 18, color: color),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelLarge?.copyWith(color: muted),
+    return Container(
+      padding: const EdgeInsets.all(ExpressiveSpacing.medium),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: ExpressiveShapes.cardRadius,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: color),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(color: muted),
+                ),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value?.on20 == null ? '—' : formatNumber(value!.on20!),
-          style: theme.textTheme.headlineMedium?.copyWith(color: color, fontWeight: FontWeight.w700),
-        ),
-        if (value != null)
-          Text(
-            value.subject,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall?.copyWith(color: muted),
+            ],
           ),
-      ],
+          const SizedBox(height: 4),
+          Text(
+            value?.on20 == null ? '—' : formatNumber(value!.on20!),
+            style: theme.textTheme.headlineMedium
+                ?.copyWith(color: color, fontWeight: FontWeight.w700),
+          ),
+          if (value != null)
+            Text(
+              value.subject,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(color: muted),
+            ),
+        ],
+      ),
     );
   }
 }
 
 /// Une note : matière, type, date, coefficient et valeur colorée.
 class GradeTile extends StatelessWidget {
-  const GradeTile({super.key, required this.grade});
+  const GradeTile({
+    super.key,
+    required this.grade,
+    this.segmentedIndex,
+    this.segmentedCount,
+  });
 
   final Grade grade;
+  final int? segmentedIndex;
+  final int? segmentedCount;
 
   @override
   Widget build(BuildContext context) {
@@ -350,65 +377,77 @@ class GradeTile extends StatelessWidget {
     final Color muted = theme.colorScheme.onSurfaceVariant;
     final DateTime? date = grade.date;
     final String? type = grade.type;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    grade.subject,
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                  if (type != null)
-                    Text(type, style: theme.textTheme.bodyMedium?.copyWith(color: muted)),
-                  const SizedBox(height: 6),
-                  // Wrap : date et coefficient passent à la ligne si besoin.
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 2,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (date != null)
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.event_outlined, size: 14, color: muted),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                DateFormatFr.dateLong(date),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                              ),
+
+    final Widget body = Padding(
+      padding: const EdgeInsets.all(ExpressiveSpacing.standard),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  grade.subject,
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                if (type != null)
+                  Text(type, style: theme.textTheme.bodyMedium?.copyWith(color: muted)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (date != null)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.event_outlined, size: 14, color: muted),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              DateFormatFr.dateLong(date),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(color: muted),
                             ),
-                          ],
-                        ),
-                      Text(
-                        'coef. ${formatNumber(grade.coefficient)}',
-                        style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ],
-              ),
+                    Text(
+                      'coef. ${formatNumber(grade.coefficient)}',
+                      style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            GradeShape(
-              on20: grade.on20,
-              text: grade.value == null
-                  ? (grade.mention ?? '—')
-                  : formatNumber(grade.value!),
-              outOf: grade.value == null ? null : '/ ${formatNumber(grade.outOf)}',
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 12),
+          GradeShape(
+            on20: grade.on20,
+            text: grade.value == null
+                ? (grade.mention ?? '—')
+                : formatNumber(grade.value!),
+            outOf: grade.value == null ? null : '/ ${formatNumber(grade.outOf)}',
+          ),
+        ],
       ),
     );
+
+    final int? idx = segmentedIndex;
+    final int? count = segmentedCount;
+    if (idx != null && count != null) {
+      return RepaintBoundary(
+        child: SegmentedListCard(
+          index: idx,
+          count: count,
+          child: body,
+        ),
+      );
+    }
+
+    return RepaintBoundary(child: Card(child: body));
   }
 }
 
@@ -453,25 +492,12 @@ class _EmptyGrades extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 96),
-      child: Column(
-        children: [
-          ShapeBadge(
-            shape: MaterialShapes.clover8,
-            initialShape: MaterialShapes.circle,
-            size: 96,
-            color: theme.colorScheme.secondaryContainer,
-            child: Icon(
-              Icons.inbox_outlined,
-              size: 40,
-              color: theme.colorScheme.onSecondaryContainer,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text('Aucune note pour ce semestre.', style: theme.textTheme.bodyLarge),
-        ],
+      padding: const EdgeInsets.only(top: 48),
+      child: ExpressiveStateView(
+        icon: Icons.inbox_outlined,
+        title: 'Aucune note pour ce semestre.',
+        shape: MaterialShapes.clover8,
       ),
     );
   }
@@ -489,11 +515,8 @@ class GradeShape extends StatelessWidget {
     this.large = false,
   });
 
-  /// Valeur ramenée sur 20 (couleur et forme) ; nulle : neutre.
   final double? on20;
   final String text;
-
-  /// Barème (« / 20 ») ; absent pour une mention sans note.
   final String? outOf;
   final double size;
   final bool large;
@@ -509,7 +532,6 @@ class GradeShape extends StatelessWidget {
       size: size,
       color: fill,
       child: Padding(
-        // Le texte reste dans le disque intérieur de la forme.
         padding: EdgeInsets.all(size * 0.17),
         child: FittedBox(
           fit: BoxFit.scaleDown,

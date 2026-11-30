@@ -1,21 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mygalia/core/constants/app_constants.dart';
+import 'package:mygalia/core/presentation/expressive/expressive_motion.dart';
 import 'package:mygalia/core/presentation/home_shell.dart';
 import 'package:mygalia/core/presentation/splash_screen.dart';
+import 'package:mygalia/core/settings/expressive_preferences_controller.dart';
 import 'package:mygalia/core/settings/theme_mode_controller.dart';
 import 'package:mygalia/core/theme/app_theme.dart';
+import 'package:mygalia/core/theme/expressive_color_mode.dart';
 import 'package:mygalia/core/theme/system_accent.dart';
+import 'package:mygalia/core/theme/theme_reveal_host.dart';
 import 'package:mygalia/features/auth/presentation/auth_controller.dart';
 import 'package:mygalia/features/auth/presentation/login_screen.dart';
 
 /// Widget racine de MyGalia.
 ///
-/// Configure Material 3 (thèmes clair/sombre, choix mémorisé dans les
-/// Paramètres, couleurs tirées du fond d'écran sur Android 12+) et aiguille
-/// vers l'écran adapté à l'état de connexion.
+/// Configure Material 3 Expressive (Clair / Sombre / Crépuscule / OLED,
+/// couleurs dynamiques Android 12+, profil de mouvement, haptique sémantique
+/// et transition circulaire `ThemeRevealHost`) puis aiguille vers l'écran
+/// adapté à l'état de connexion.
 class MyGaliaApp extends ConsumerStatefulWidget {
   const MyGaliaApp({super.key});
 
@@ -48,21 +54,44 @@ class _MyGaliaAppState extends ConsumerState<MyGaliaApp>
   @override
   Widget build(BuildContext context) {
     final Color? accent = ref.watch(systemAccentProvider);
-    return MaterialApp(
-      title: AppConstants.appName,
-      debugShowCheckedModeBanner: false,
+    final ExpressiveColorMode colorMode = ref.watch(expressiveColorModeProvider);
+    final ExpressiveMotionProfile motionProfile = ref.watch(motionProfileProvider);
+    // Initialise la synchronisation de ExpressiveHaptics.enabled.
+    ref.watch(hapticsEnabledProvider);
 
-      // Thèmes centralisés dans core/theme.
-      theme: AppTheme.light(accent),
-      darkTheme: AppTheme.dark(accent),
-      themeMode: ref.watch(themeModeProvider),
+    final ExpressiveMotionConfig motionConfig = ExpressiveMotionConfig(
+      profile: motionProfile,
+    );
 
-      // Composants Material en français (sélecteur de date, menus…).
-      locale: const Locale('fr', 'FR'),
-      supportedLocales: const [Locale('fr', 'FR')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    return ExpressiveMotionScope(
+      config: motionConfig,
+      child: MaterialApp(
+        title: AppConstants.appName,
+        debugShowCheckedModeBanner: false,
 
-      home: const AuthGate(),
+        // Thèmes mémorisés dans core/theme (Clair / Sombre / Crépuscule / OLED).
+        theme: AppTheme.light(accent),
+        darkTheme: AppTheme.dark(accent, colorMode),
+        themeMode: colorMode.toThemeMode(),
+
+        // Composants Material en français (sélecteur de date, menus…).
+        locale: const Locale('fr', 'FR'),
+        supportedLocales: const [Locale('fr', 'FR')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+
+        builder: (BuildContext context, Widget? child) {
+          final Brightness brightness = Theme.of(context).brightness;
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: AppTheme.systemOverlayStyle(brightness),
+            child: ThemeRevealHost(
+              reducedMotion: motionConfig.isCalm,
+              child: child ?? const SizedBox.shrink(),
+            ),
+          );
+        },
+
+        home: const AuthGate(),
+      ),
     );
   }
 }
